@@ -18,8 +18,28 @@ LARGE_RESULT_ROWS = 100_000
 ROW_MISMATCH_FACTOR = 10.0
 # Minimum actual rows required before reporting a cardinality mismatch.
 ROW_MISMATCH_MIN_ACTUAL = 1_000
+# Maximum number of columns in a single suggested composite index.
+MAX_INDEX_COLUMNS = 3
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+
+_LITERAL_RE = re.compile(
+    r"^(?:'(?:[^']|'')*'(?:\s*::\s*[a-zA-Z_ ][a-zA-Z0-9_ \[\]]*)?|-?\d+(?:\.\d+)?(?:\s*::\s*[a-zA-Z_ ][a-zA-Z0-9_ ]*)?|true|false)$",
+    re.IGNORECASE,
+)
+_ANY_LITERAL_RE = re.compile(
+    r"^ANY\s*\(\s*'(?:\{[^}]*\})'(?:\s*::\s*[a-zA-Z_ ][a-zA-Z0-9_ \[\]]*)?\s*\)$",
+    re.IGNORECASE,
+)
+_EQ_RE = re.compile(
+    r"^(?:([a-zA-Z_][a-zA-Z0-9_]*)\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$"
+)
+_RANGE_RE = re.compile(
+    r"^(?:([a-zA-Z_][a-zA-Z0-9_]*)\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s*(>=|<=|>|<)\s*(.+)$"
+)
+_JOIN_EQ_RE = re.compile(
+    r"([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)"
+)
 
 
 def _build_parent_map(
@@ -365,3 +385,272 @@ def detect_row_mismatch(plan_with_actuals: dict[str, Any]) -> list[Recommendatio
             )
         )
     return findings
+
+
+def _strip_outer_parens(text: str) -> str:
+    s = text.strip()
+    while s.startswith("(") and s.endswith(")"):
+        depth = 0
+        in_quote = False
+        balanced = True
+        for i, ch in enumerate(s):
+            if ch == "'":
+                in_quote = not in_quote
+            elif not in_quote:
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0 and i < len(s) - 1:
+                        balanced = False
+                        break
+        if balanced and depth == 0:
+            s = s[1:-1].strip()
+        else:
+            break
+    return s
+
+
+def _split_top_level_and(expr: str) -> list[str]:
+    s = _strip_outer_parens(expr)
+    parts: list[str] = []
+    depth = 0
+    in_quote = False
+    start = 0
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch == "'":
+            if in_quote and i + 1 < len(s) and s[i + 1] == "'":
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif not in_quote:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif depth == 0 and s[i : i + 5].upper() == " AND ":
+                parts.append(s[start:i].strip())
+                start = i + 5
+                i += 5
+                continue
+        i += 1
+    parts.append(s[start:].strip())
+    return parts
+
+
+def _has_unquoted_or(expr: str) -> bool:
+    in_quote = False
+    i = 0
+    while i < len(expr):
+        ch = expr[i]
+        if ch == "'":
+            in_quote = not in_quote
+        elif not in_quote and expr[i : i + 4].upper() == " OR ":
+            return True
+        i += 1
+    return False
+
+
+def _parse_filter_columns(
+    filter_text: str,
+    relation: str,
+    alias: str | None,
+) -> list[str]:
+    valid_prefixes = {relation.lower()}
+    if alias:
+        valid_prefixes.add(alias.lower())
+
+    eq_cols: list[str] = []
+    range_cols: list[str] = []
+
+    for clause in _split_top_level_and(filter_text):
+        cleaned = _strip_outer_parens(clause)
+        if not cleaned or _has_unquoted_or(cleaned):
+            continue
+
+        eq_match = _EQ_RE.match(cleaned)
+        if eq_match:
+            prefix, col, rhs = eq_match.groups()
+            if prefix and prefix.lower() not in valid_prefixes:
+                continue
+            rhs_clean = _strip_outer_parens(rhs)
+            if _LITERAL_RE.match(rhs_clean) or _ANY_LITERAL_RE.match(rhs_clean):
+                if col not in eq_cols:
+                    eq_cols.append(col)
+            continue
+
+        range_match = _RANGE_RE.match(cleaned)
+        if range_match:
+            prefix, col, _op, rhs = range_match.groups()
+            if prefix and prefix.lower() not in valid_prefixes:
+                continue
+            rhs_clean = _strip_outer_parens(rhs)
+            if _LITERAL_RE.match(rhs_clean) and col not in eq_cols and col not in range_cols:
+                range_cols.append(col)
+
+    ordered = list(eq_cols)
+    for col in range_cols:
+        if col not in ordered:
+            ordered.append(col)
+            break
+    return ordered[:MAX_INDEX_COLUMNS]
+
+
+def _is_index_covered(
+    table: str,
+    cols: list[str],
+    existing_indexes: dict[str, list[list[str]]],
+) -> bool:
+    if not cols:
+        return True
+    for idx_cols in existing_indexes.get(table, []):
+        if idx_cols[: len(cols)] == cols:
+            return True
+    return False
+
+
+def generate_index_suggestions(
+    plan: dict[str, Any],
+    table_stats: dict[str, int],
+    existing_indexes: dict[str, list[list[str]]],
+) -> list[Recommendation]:
+    suggestions: list[Recommendation] = []
+    seen_keys: set[tuple[str, tuple[str, ...]]] = set()
+    parents = _build_parent_map(plan)
+
+    for node, _depth, _parent in walk_nodes(plan):
+        if node.get("Node Type") == "Seq Scan":
+            filter_text = node.get("Filter")
+            relation = node.get("Relation Name")
+            if not filter_text or not relation:
+                continue
+            table_rows = int(table_stats.get(relation, 0))
+            if table_rows < MIN_TABLE_ROWS_FOR_SEQ_SCAN:
+                continue
+            est_rows = _effective_scan_rows(node, parents)
+            selectivity = est_rows / table_rows
+            if selectivity >= SEQ_SCAN_SELECTIVITY_THRESHOLD:
+                continue
+
+            cols = _parse_filter_columns(filter_text, relation, node.get("Alias"))
+            if not cols or _is_index_covered(relation, cols, existing_indexes):
+                continue
+
+            key = (relation, tuple(cols))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+
+            col_list = ", ".join(cols)
+            severity = _seq_scan_severity(table_rows, selectivity)
+            suggestions.append(
+                Recommendation(
+                    rule_id="index_suggestion",
+                    severity=severity,
+                    issue=(
+                        f"Missing index on {relation}({col_list}) causes a full "
+                        f"sequential scan for selective filter {filter_text}."
+                    ),
+                    evidence={
+                        "node_type": "Seq Scan",
+                        "relation": relation,
+                        "columns": cols,
+                        "filter": filter_text,
+                        "estimated_rows": est_rows,
+                        "table_rows": table_rows,
+                    },
+                    suggestion=(
+                        f"Consider creating an index on {relation}({col_list}) because "
+                        f"the filter selects ~{est_rows:,} of {table_rows:,} rows."
+                    ),
+                    benefit_and_limits=(
+                        "Speeds up selective lookups via an index scan; adds write "
+                        "overhead on INSERT/UPDATE/DELETE and consumes disk storage."
+                    ),
+                )
+            )
+
+        elif node.get("Node Type") == "Nested Loop":
+            children = node.get("Plans", [])
+            if len(children) < 2:
+                continue
+            outer, inner = children[0], children[1]
+            inner_seq = _contains_seq_scan(inner)
+            if inner_seq is None:
+                continue
+            inner_rel = inner_seq.get("Relation Name")
+            if not inner_rel:
+                continue
+            inner_alias = inner_seq.get("Alias") or inner_rel
+            text_source = node.get("Join Filter") or inner_seq.get("Filter") or ""
+            join_col = None
+            for match in _JOIN_EQ_RE.finditer(text_source):
+                a1, c1, a2, c2 = match.groups()
+                if a1.lower() == inner_alias.lower() and a2.lower() != inner_alias.lower():
+                    join_col = c1
+                    break
+                if a2.lower() == inner_alias.lower() and a1.lower() != inner_alias.lower():
+                    join_col = c2
+                    break
+            if not join_col:
+                continue
+            cols = [join_col]
+            if _is_index_covered(inner_rel, cols, existing_indexes):
+                continue
+            key = (inner_rel, tuple(cols))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+
+            outer_rows = int(outer.get("Plan Rows", 0))
+            suggestions.append(
+                Recommendation(
+                    rule_id="index_suggestion",
+                    severity="high" if outer_rows >= 100 else "medium",
+                    issue=(
+                        f"Nested Loop scans {inner_rel} sequentially for each of "
+                        f"~{outer_rows:,} outer rows."
+                    ),
+                    evidence={
+                        "node_type": "Nested Loop",
+                        "relation": inner_rel,
+                        "columns": cols,
+                        "outer_estimated_rows": outer_rows,
+                    },
+                    suggestion=(
+                        f"Consider creating an index on {inner_rel}({join_col}) because "
+                        "it is used as the join key on the inner side of a Nested Loop."
+                    ),
+                    benefit_and_limits=(
+                        "Allows an indexed lookup per outer row instead of repeated "
+                        "full scans; adds write and storage overhead on the indexed table."
+                    ),
+                )
+            )
+
+    return suggestions
+
+
+def analyze_plan(
+    plan: dict[str, Any],
+    table_stats: dict[str, int],
+    existing_indexes: dict[str, list[list[str]]],
+) -> list[Recommendation]:
+    combined = [
+        *detect_sequential_scans(plan, table_stats),
+        *generate_index_suggestions(plan, table_stats, existing_indexes),
+        *detect_expensive_sorts(plan),
+        *detect_join_issues(plan),
+        *detect_large_results(plan),
+    ]
+    deduped: list[Recommendation] = []
+    seen: set[tuple[str, str, str]] = set()
+    for rec in combined:
+        sig = (rec.rule_id, rec.issue, rec.suggestion)
+        if sig not in seen:
+            seen.add(sig)
+            deduped.append(rec)
+    deduped.sort(key=lambda r: SEVERITY_RANK.get(r.severity, 9))
+    return deduped
