@@ -2,9 +2,13 @@ import psycopg
 from app.config import settings
 
 
-def get_connection() -> psycopg.Connection:
+def get_connection(read_only: bool = True) -> psycopg.Connection:
+    opts = f"-c statement_timeout={settings.statement_timeout_ms}"
+    if read_only:
+        opts = f"-c default_transaction_read_only=on {opts}"
     return psycopg.connect(
         settings.database_url,
+        options=opts,
         autocommit=True,
     )
 
