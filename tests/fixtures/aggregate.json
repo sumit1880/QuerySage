@@ -1,0 +1,77 @@
+{
+  "Plan": {
+    "Node Type": "Aggregate",
+    "Strategy": "Sorted",
+    "Partial Mode": "Finalize",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 11832.45,
+    "Total Cost": 11833.78,
+    "Plan Rows": 5,
+    "Plan Width": 49,
+    "Group Key": [
+      "status"
+    ],
+    "Plans": [
+      {
+        "Node Type": "Gather Merge",
+        "Parent Relationship": "Outer",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Startup Cost": 11832.45,
+        "Total Cost": 11833.61,
+        "Plan Rows": 10,
+        "Plan Width": 49,
+        "Workers Planned": 2,
+        "Plans": [
+          {
+            "Node Type": "Sort",
+            "Parent Relationship": "Outer",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 10832.42,
+            "Total Cost": 10832.43,
+            "Plan Rows": 5,
+            "Plan Width": 49,
+            "Sort Key": [
+              "status"
+            ],
+            "Plans": [
+              {
+                "Node Type": "Aggregate",
+                "Strategy": "Hashed",
+                "Partial Mode": "Partial",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Startup Cost": 10832.3,
+                "Total Cost": 10832.36,
+                "Plan Rows": 5,
+                "Plan Width": 49,
+                "Group Key": [
+                  "status"
+                ],
+                "Planned Partitions": 0,
+                "Plans": [
+                  {
+                    "Node Type": "Seq Scan",
+                    "Parent Relationship": "Outer",
+                    "Parallel Aware": true,
+                    "Async Capable": false,
+                    "Relation Name": "orders",
+                    "Alias": "orders",
+                    "Startup Cost": 0.0,
+                    "Total Cost": 10313.17,
+                    "Plan Rows": 69218,
+                    "Plan Width": 16,
+                    "Filter": "(order_date >= '2024-01-01 00:00:00+00'::timestamp with time zone)"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "Plan": {
+    "Node Type": "Nested Loop",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Join Type": "Inner",
+    "Startup Cost": 0.71,
+    "Total Cost": 48.79,
+    "Plan Rows": 3,
+    "Plan Width": 33,
+    "Inner Unique": true,
+    "Plans": [
+      {
+        "Node Type": "Index Scan",
+        "Parent Relationship": "Outer",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Scan Direction": "Forward",
+        "Index Name": "orders_pkey",
+        "Relation Name": "orders",
+        "Alias": "o",
+        "Startup Cost": 0.42,
+        "Total Cost": 23.87,
+        "Plan Rows": 3,
+        "Plan Width": 23,
+        "Index Cond": "((order_id >= 1) AND (order_id <= 5))",
+        "Filter": "(status = 'Delivered'::text)"
+      },
+      {
+        "Node Type": "Index Scan",
+        "Parent Relationship": "Inner",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Scan Direction": "Forward",
+        "Index Name": "customers_pkey",
+        "Relation Name": "customers",
+        "Alias": "c",
+        "Startup Cost": 0.29,
+        "Total Cost": 8.31,
+        "Plan Rows": 1,
+        "Plan Width": 18,
+        "Index Cond": "(customer_id = o.customer_id)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "Plan": {
+    "Node Type": "Seq Scan",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Relation Name": "customers",
+    "Alias": "customers",
+    "Startup Cost": 0.0,
+    "Total Cost": 1193.0,
+    "Plan Rows": 6680,
+    "Plan Width": 43,
+    "Filter": "(city = 'Mumbai'::text)"
+  }
+}
