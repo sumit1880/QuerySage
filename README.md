@@ -1,40 +1,67 @@
 # QuerySage
 
-A SQL performance advisor. Paste a query, get execution plan analysis and optimization suggestions.
+SQL performance advisor for PostgreSQL. Inspects execution plans, runs workload analysis, and surfaces query tuning insights.
 
 ## Prerequisites
 
 - Python 3.11+
 - Node 18+
-- PostgreSQL 16
+- Docker (for local PostgreSQL 16) or a PostgreSQL 16 instance
 
 ## Setup
 
-### Database
+### 1. Start PostgreSQL
+
+```bash
+docker compose up -d
+```
+
+The compose file runs PostgreSQL 16 on port `5433` with database `querysage`.
+
+### 2. Backend and Database
 
 ```bash
 cd backend
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-cd ../database
-python setup_db.py
+cp .env.example .env
+cd ..
+backend\.venv\Scripts\python database/setup_db.py
 ```
 
-### Backend
+`setup_db.py` creates the `querysage` database if missing, applies `database/schema.sql` and `database/seed.sql`, creates the `qs_readonly` role, and runs `VACUUM ANALYZE`.
+
+### 3. Run the Backend
 
 ```bash
 cd backend
-cp .env.example .env
-.venv\Scripts\activate
-uvicorn app.main:app --reload
+.venv\Scripts\uvicorn app.main:app --reload
 ```
 
-### Frontend
+Verify health at `http://localhost:8000/health`.
+
+### 4. Run the Frontend
 
 ```bash
 cd frontend
 npm install
 cp .env.example .env
 npm run dev
+```
+
+Open `http://localhost:5173`.
+
+## Verification
+
+Run the workload check as `qs_readonly`:
+
+```bash
+backend\.venv\Scripts\python database/check_workload.py
+```
+
+Run tests:
+
+```bash
+backend\.venv\Scripts\pytest tests/ -v
 ```
