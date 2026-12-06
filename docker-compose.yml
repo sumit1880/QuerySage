@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: querysage-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: admin_pass
+      POSTGRES_DB: querysage
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
