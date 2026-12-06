@@ -27,3 +27,14 @@ backend/.venv/Scripts/python database/setup_db.py
 ```
 
 The setup script creates the `querysage` database if missing, applies `schema.sql` and `seed.sql`, configures the `qs_readonly` role, and runs `VACUUM ANALYZE`.
+
+## Recommendation Thresholds
+
+The analyzer rules in `backend/app/recommendations.py` use these default thresholds:
+
+- Sequential scan: table `>= 10,000` estimated rows and filtered output `< 15%` of table rows (parallel scans adjust per-worker estimates using the parent `Gather` or worker count).
+- Expensive sort: estimated sort input `>= 50,000` rows or disk spill (`external` sort method in analyzed plans).
+- Nested loop issue: outer estimated rows `>= 1,000` or an inner `Seq Scan`.
+- Large result set: root estimated rows `> 100,000`.
+- Row-estimate mismatch (analyzed plans only): `>= 10x` difference between estimated and actual rows where actual rows `>= 1,000`.
+
