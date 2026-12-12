@@ -25,33 +25,39 @@ FORBIDDEN_NODES = (
     exp.Lock,
 )
 
-FORBIDDEN_FUNCTIONS = {
+FORBIDDEN_FUNCTION_PREFIXES = (
     "pg_sleep",
-    "pg_sleep_for",
-    "pg_sleep_until",
+    "pg_advisory",
+    "pg_try_advisory",
+    "pg_read",
+    "pg_ls",
+    "pg_terminate",
+    "pg_cancel",
+    "pg_stat_reset",
+    "lo_",
+    "dblink",
+    "query_to_xml",
+    "table_to_xml",
+    "cursor_to_xml",
+    "database_to_xml",
+    "schema_to_xml",
+    "xpath",
+)
+
+FORBIDDEN_FUNCTIONS = {
+    "pg_reload_conf",
+    "pg_rotate_logfile",
+    "pg_switch_wal",
+    "pg_notify",
+    "set_config",
     "nextval",
     "setval",
     "currval",
     "lastval",
-    "set_config",
-    "pg_read_file",
-    "pg_read_binary_file",
-    "pg_ls_dir",
-    "pg_stat_file",
-    "lo_import",
-    "lo_export",
-    "lo_get",
-    "lo_put",
-    "dblink",
-    "dblink_exec",
-    "dblink_connect",
-    "pg_terminate_backend",
-    "pg_cancel_backend",
-    "pg_reload_conf",
-    "pg_rotate_logfile",
-    "pg_export_snapshot",
-    "query_to_xml",
+    "xmltable",
 }
+
+ALLOWED_PG_FUNCTIONS: set[str] = set()
 
 FORBIDDEN_SCHEMAS = {"pg_catalog", "information_schema"}
 
@@ -64,6 +70,16 @@ def _func_name(node: exp.Func) -> str:
     if isinstance(node, exp.Anonymous):
         return (node.name or "").lower()
     return (getattr(node, "name", None) or node.sql_name() or "").lower()
+
+
+def _is_forbidden_function(fname: str) -> bool:
+    if fname in FORBIDDEN_FUNCTIONS:
+        return True
+    if any(fname.startswith(prefix) for prefix in FORBIDDEN_FUNCTION_PREFIXES):
+        return True
+    if fname.startswith("pg_") and fname not in ALLOWED_PG_FUNCTIONS:
+        return True
+    return False
 
 
 def validate_sql(sql: str) -> str:
@@ -102,12 +118,7 @@ def validate_sql(sql: str) -> str:
             raise SqlValidationError("SELECT INTO is not allowed.")
         if isinstance(node, exp.Func):
             fname = _func_name(node)
-            if (
-                fname in FORBIDDEN_FUNCTIONS
-                or fname.startswith("pg_advisory_")
-                or fname.startswith("pg_try_advisory_")
-                or fname.startswith("dblink")
-            ):
+            if _is_forbidden_function(fname):
                 raise SqlValidationError(f"Disallowed function: {fname}.")
         if isinstance(node, exp.Table):
             schema = (node.db or "").lower()
