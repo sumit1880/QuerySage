@@ -21,3 +21,5 @@
 - [x] Analyzer entrypoint (`backend/app/analyzer.py`)
 - [x] Catalog analyzer verification (`database/check_analyzer.py`) across all 240 variants
 - [x] Unit and integration tests with captured EXPLAIN fixtures (`tests/fixtures/`, `tests/test_*.py`)
+- [x] Recommendation merging, 5% selectivity threshold, correlated subquery filter parsing, and hardened function denylist
+- [x] Offline transactional index verification (`database/verify_index_suggestions.py`) across sample catalog variants

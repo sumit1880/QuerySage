@@ -32,7 +32,7 @@ The setup script creates the `querysage` database if missing, applies `schema.sq
 
 The analyzer rules in `backend/app/recommendations.py` use these default thresholds:
 
-- Sequential scan: table `>= 10,000` estimated rows and filtered output `< 15%` of table rows (parallel scans adjust per-worker estimates using the parent `Gather` or worker count).
+- Sequential scan: table `>= 10,000` estimated rows and filtered output `< 5%` of table rows (parallel scans adjust per-worker estimates using the parent `Gather` or worker count, and mark `"parallel": true` in evidence). Severity scales as `< 0.1%` on `>= 50k` rows (`high`), `0.1% - 1%` (`medium`), and `1% - 5%` (`low`). Generic `sequential_scan` findings are suppressed when a concrete `index_suggestion` is produced for the same scan node.
 - Expensive sort: estimated sort input `>= 50,000` rows or disk spill (`external` sort method in analyzed plans).
 - Nested loop issue: outer estimated rows `>= 1,000` or an inner `Seq Scan`.
 - Large result set: root estimated rows `> 100,000`.
