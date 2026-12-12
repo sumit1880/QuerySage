@@ -1,0 +1,70 @@
+{
+  "Plan": {
+    "Node Type": "Sort",
+    "Parallel Aware": false,
+    "Async Capable": false,
+    "Startup Cost": 139599.83,
+    "Total Cost": 139599.86,
+    "Plan Rows": 10,
+    "Plan Width": 26,
+    "Sort Key": [
+      "((SubPlan 1)) DESC"
+    ],
+    "Plans": [
+      {
+        "Node Type": "Index Scan",
+        "Parent Relationship": "Outer",
+        "Parallel Aware": false,
+        "Async Capable": false,
+        "Scan Direction": "Forward",
+        "Index Name": "customers_pkey",
+        "Relation Name": "customers",
+        "Alias": "c",
+        "Startup Cost": 0.29,
+        "Total Cost": 139599.66,
+        "Plan Rows": 10,
+        "Plan Width": 26,
+        "Index Cond": "((customer_id >= 10) AND (customer_id <= 19))",
+        "Plans": [
+          {
+            "Node Type": "Aggregate",
+            "Strategy": "Plain",
+            "Partial Mode": "Simple",
+            "Parent Relationship": "SubPlan",
+            "Subplan Name": "SubPlan 1",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Startup Cost": 13959.11,
+            "Total Cost": 13959.12,
+            "Plan Rows": 1,
+            "Plan Width": 8,
+            "Plans": [
+              {
+                "Node Type": "Seq Scan",
+                "Parent Relationship": "Outer",
+                "Parallel Aware": false,
+                "Async Capable": false,
+                "Relation Name": "orders",
+                "Alias": "o",
+                "Startup Cost": 0.0,
+                "Total Cost": 13959.0,
+                "Plan Rows": 43,
+                "Plan Width": 0,
+                "Filter": "(customer_id = c.customer_id)"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "JIT": {
+    "Functions": 10,
+    "Options": {
+      "Inlining": false,
+      "Optimization": false,
+      "Expressions": true,
+      "Deforming": true
+    }
+  }
+}

@@ -6,8 +6,8 @@ from app.schemas import Recommendation
 
 # Minimum estimated table rows before flagging a filtered sequential scan.
 MIN_TABLE_ROWS_FOR_SEQ_SCAN = 10_000
-# Maximum ratio of filtered rows to table rows for a seq scan to be considered selective.
-SEQ_SCAN_SELECTIVITY_THRESHOLD = 0.15
+# Maximum ratio of filtered rows to table rows (5%) for a seq scan to be considered selective.
+SEQ_SCAN_SELECTIVITY_THRESHOLD = 0.05
 # Minimum estimated rows on a Sort node to flag as expensive.
 EXPENSIVE_SORT_ROWS = 50_000
 # Minimum estimated outer rows on a Nested Loop join to flag as potentially slow.
@@ -30,6 +30,11 @@ _LITERAL_RE = re.compile(
 _ANY_LITERAL_RE = re.compile(
     r"^ANY\s*\(\s*'(?:\{[^}]*\})'(?:\s*::\s*[a-zA-Z_ ][a-zA-Z0-9_ \[\]]*)?\s*\)$",
     re.IGNORECASE,
+)
+_PARAM_RE = re.compile(r"^\$\d+$")
+_QUALIFIED_COL_RE = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)$")
+_SIMPLE_COL_RE = re.compile(
+    r"^(?:([a-zA-Z_][a-zA-Z0-9_]*)\.)?([a-zA-Z_][a-zA-Z0-9_]*)$"
 )
 _EQ_RE = re.compile(
     r"^(?:([a-zA-Z_][a-zA-Z0-9_]*)\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$"
@@ -63,10 +68,30 @@ def _find_gather_ancestor(
     return None
 
 
+def _is_parallel_node(
+    node: dict[str, Any],
+    parents: dict[int, dict[str, Any] | None],
+) -> bool:
+    return bool(node.get("Parallel Aware")) or _find_gather_ancestor(node, parents) is not None
+
+
+def _is_inside_subplan(
+    node: dict[str, Any],
+    parents: dict[int, dict[str, Any] | None],
+) -> bool:
+    cur: dict[str, Any] | None = node
+    while cur is not None:
+        if cur.get("Parent Relationship") == "SubPlan":
+            return True
+        cur = parents.get(id(cur))
+    return False
+
+
 def _effective_scan_rows(
     node: dict[str, Any],
     parents: dict[int, dict[str, Any] | None],
 ) -> int:
+    # Under Gather/Gather Merge, PostgreSQL reports Plan Rows per worker rather than total rows.
     plan_rows = int(node.get("Plan Rows", 0))
     if not node.get("Parallel Aware"):
         return plan_rows
@@ -82,11 +107,9 @@ def _effective_scan_rows(
 
 
 def _seq_scan_severity(table_rows: int, selectivity: float) -> str:
-    if (table_rows >= 100_000 and selectivity < 0.05) or (
-        table_rows >= 250_000 and selectivity < 0.10
-    ):
-        return "high"
-    if table_rows >= 50_000 or selectivity < 0.05:
+    if selectivity < 0.001:
+        return "high" if table_rows >= 50_000 else "medium"
+    if selectivity < 0.01:
         return "medium"
     return "low"
 
@@ -119,6 +142,21 @@ def detect_sequential_scans(
 
         severity = _seq_scan_severity(table_rows, selectivity)
         pct = round(selectivity * 100, 2)
+        evidence: dict[str, Any] = {
+            "node_type": "Seq Scan",
+            "relation": relation,
+            "filter": filter_text,
+            "estimated_rows": est_rows,
+            "table_rows": table_rows,
+            "selectivity": round(selectivity, 4),
+            "total_cost": node.get("Total Cost"),
+        }
+        if _is_parallel_node(node, parents):
+            evidence["parallel"] = True
+        if _is_inside_subplan(node, parents):
+            evidence["inside_subplan"] = True
+            evidence["execution_note"] = "Executes inside a SubPlan per outer row."
+
         findings.append(
             Recommendation(
                 rule_id="sequential_scan",
@@ -127,15 +165,7 @@ def detect_sequential_scans(
                     f"Sequential scan on {relation} filters to ~{est_rows:,} "
                     f"of {table_rows:,} rows ({pct}%)."
                 ),
-                evidence={
-                    "node_type": "Seq Scan",
-                    "relation": relation,
-                    "filter": filter_text,
-                    "estimated_rows": est_rows,
-                    "table_rows": table_rows,
-                    "selectivity": round(selectivity, 4),
-                    "total_cost": node.get("Total Cost"),
-                },
+                evidence=evidence,
                 suggestion=(
                     f"Review whether an index on {relation} can satisfy the filter "
                     "instead of scanning the full table."
@@ -217,6 +247,8 @@ def detect_expensive_sorts(plan: dict[str, Any]) -> list[Recommendation]:
             "top_n": is_top_n,
             "total_cost": node.get("Total Cost"),
         }
+        if _is_parallel_node(node, parents):
+            evidence["parallel"] = True
         if sort_method:
             evidence["sort_method"] = sort_method
 
@@ -248,6 +280,7 @@ def _contains_seq_scan(node: dict[str, Any]) -> dict[str, Any] | None:
 
 def detect_join_issues(plan: dict[str, Any]) -> list[Recommendation]:
     findings: list[Recommendation] = []
+    parents = _build_parent_map(plan)
 
     for node, _depth, _parent in walk_nodes(plan):
         if node.get("Node Type") != "Nested Loop":
@@ -292,6 +325,8 @@ def detect_join_issues(plan: dict[str, Any]) -> list[Recommendation]:
             "inner_node_type": inner.get("Node Type"),
             "total_cost": node.get("Total Cost"),
         }
+        if _is_parallel_node(node, parents):
+            evidence["parallel"] = True
         if inner_seq_scan is not None:
             evidence["inner_relation"] = inner_seq_scan.get("Relation Name")
         if join_filter:
@@ -453,6 +488,13 @@ def _has_unquoted_or(expr: str) -> bool:
     return False
 
 
+def _is_outer_col_ref(expr: str, valid_prefixes: set[str]) -> bool:
+    m = _QUALIFIED_COL_RE.match(expr)
+    if not m:
+        return False
+    return m.group(1).lower() not in valid_prefixes
+
+
 def _parse_filter_columns(
     filter_text: str,
     relation: str,
@@ -473,10 +515,23 @@ def _parse_filter_columns(
         eq_match = _EQ_RE.match(cleaned)
         if eq_match:
             prefix, col, rhs = eq_match.groups()
-            if prefix and prefix.lower() not in valid_prefixes:
-                continue
             rhs_clean = _strip_outer_parens(rhs)
-            if _LITERAL_RE.match(rhs_clean) or _ANY_LITERAL_RE.match(rhs_clean):
+            if prefix and prefix.lower() not in valid_prefixes:
+                # Handle reversed outer-reference equality like (c.customer_id = o.customer_id).
+                rhs_col = _SIMPLE_COL_RE.match(rhs_clean)
+                if rhs_col:
+                    r_prefix, r_col = rhs_col.groups()
+                    if not r_prefix or r_prefix.lower() in valid_prefixes:
+                        if r_col not in eq_cols:
+                            eq_cols.append(r_col)
+                continue
+
+            if (
+                _LITERAL_RE.match(rhs_clean)
+                or _ANY_LITERAL_RE.match(rhs_clean)
+                or _PARAM_RE.match(rhs_clean)
+                or _is_outer_col_ref(rhs_clean, valid_prefixes)
+            ):
                 if col not in eq_cols:
                     eq_cols.append(col)
             continue
@@ -487,8 +542,13 @@ def _parse_filter_columns(
             if prefix and prefix.lower() not in valid_prefixes:
                 continue
             rhs_clean = _strip_outer_parens(rhs)
-            if _LITERAL_RE.match(rhs_clean) and col not in eq_cols and col not in range_cols:
-                range_cols.append(col)
+            if (
+                _LITERAL_RE.match(rhs_clean)
+                or _PARAM_RE.match(rhs_clean)
+                or _is_outer_col_ref(rhs_clean, valid_prefixes)
+            ):
+                if col not in eq_cols and col not in range_cols:
+                    range_cols.append(col)
 
     ordered = list(eq_cols)
     for col in range_cols:
@@ -545,6 +605,24 @@ def generate_index_suggestions(
 
             col_list = ", ".join(cols)
             severity = _seq_scan_severity(table_rows, selectivity)
+            in_subplan = _is_inside_subplan(node, parents)
+            if in_subplan:
+                severity = "high" if table_rows >= 50_000 else "medium"
+
+            evidence: dict[str, Any] = {
+                "node_type": "Seq Scan",
+                "relation": relation,
+                "columns": cols,
+                "filter": filter_text,
+                "estimated_rows": est_rows,
+                "table_rows": table_rows,
+            }
+            if _is_parallel_node(node, parents):
+                evidence["parallel"] = True
+            if in_subplan:
+                evidence["inside_subplan"] = True
+                evidence["execution_note"] = "Executes inside a SubPlan per outer row."
+
             suggestions.append(
                 Recommendation(
                     rule_id="index_suggestion",
@@ -553,14 +631,7 @@ def generate_index_suggestions(
                         f"Missing index on {relation}({col_list}) causes a full "
                         f"sequential scan for selective filter {filter_text}."
                     ),
-                    evidence={
-                        "node_type": "Seq Scan",
-                        "relation": relation,
-                        "columns": cols,
-                        "filter": filter_text,
-                        "estimated_rows": est_rows,
-                        "table_rows": table_rows,
-                    },
+                    evidence=evidence,
                     suggestion=(
                         f"Consider creating an index on {relation}({col_list}) because "
                         f"the filter selects ~{est_rows:,} of {table_rows:,} rows."
@@ -605,6 +676,15 @@ def generate_index_suggestions(
             seen_keys.add(key)
 
             outer_rows = int(outer.get("Plan Rows", 0))
+            evidence = {
+                "node_type": "Nested Loop",
+                "relation": inner_rel,
+                "columns": cols,
+                "outer_estimated_rows": outer_rows,
+            }
+            if _is_parallel_node(node, parents):
+                evidence["parallel"] = True
+
             suggestions.append(
                 Recommendation(
                     rule_id="index_suggestion",
@@ -613,12 +693,7 @@ def generate_index_suggestions(
                         f"Nested Loop scans {inner_rel} sequentially for each of "
                         f"~{outer_rows:,} outer rows."
                     ),
-                    evidence={
-                        "node_type": "Nested Loop",
-                        "relation": inner_rel,
-                        "columns": cols,
-                        "outer_estimated_rows": outer_rows,
-                    },
+                    evidence=evidence,
                     suggestion=(
                         f"Consider creating an index on {inner_rel}({join_col}) because "
                         "it is used as the join key on the inner side of a Nested Loop."
@@ -633,24 +708,59 @@ def generate_index_suggestions(
     return suggestions
 
 
+def _dedup_key(rec: Recommendation) -> tuple[str, str | None, tuple[str, ...]]:
+    relation = rec.evidence.get("relation") or rec.evidence.get("inner_relation")
+    cols = rec.evidence.get("columns")
+    if cols:
+        col_key = tuple(str(c) for c in cols)
+    elif rec.evidence.get("sort_key"):
+        col_key = tuple(str(k) for k in rec.evidence["sort_key"])
+    else:
+        col_key = (rec.evidence.get("filter") or rec.rule_id,)
+    return (rec.rule_id, relation, col_key)
+
+
 def analyze_plan(
     plan: dict[str, Any],
     table_stats: dict[str, int],
     existing_indexes: dict[str, list[list[str]]],
 ) -> list[Recommendation]:
+    index_recs = generate_index_suggestions(plan, table_stats, existing_indexes)
+    seq_covered = {
+        (r.evidence.get("relation"), r.evidence.get("filter"))
+        for r in index_recs
+        if r.evidence.get("node_type") == "Seq Scan"
+    }
+    suggested_relations = {
+        r.evidence["relation"]
+        for r in index_recs
+        if r.evidence.get("relation")
+    }
+
+    seq_recs = [
+        rec
+        for rec in detect_sequential_scans(plan, table_stats)
+        if (rec.evidence.get("relation"), rec.evidence.get("filter")) not in seq_covered
+    ]
+    join_recs = [
+        rec
+        for rec in detect_join_issues(plan)
+        if rec.evidence.get("inner_relation") not in suggested_relations
+    ]
+
     combined = [
-        *detect_sequential_scans(plan, table_stats),
-        *generate_index_suggestions(plan, table_stats, existing_indexes),
+        *index_recs,
+        *seq_recs,
         *detect_expensive_sorts(plan),
-        *detect_join_issues(plan),
+        *join_recs,
         *detect_large_results(plan),
     ]
     deduped: list[Recommendation] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str | None, tuple[str, ...]]] = set()
     for rec in combined:
-        sig = (rec.rule_id, rec.issue, rec.suggestion)
-        if sig not in seen:
-            seen.add(sig)
+        key = _dedup_key(rec)
+        if key not in seen:
+            seen.add(key)
             deduped.append(rec)
     deduped.sort(key=lambda r: SEVERITY_RANK.get(r.severity, 9))
     return deduped
