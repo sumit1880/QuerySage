@@ -30,3 +30,10 @@
 - [x] Benchmark dataset (`ml/benchmark_data.csv`, 720 rows across `pk_only`, `fk`, `fk_plus_filters`, 0 skipped)
 - [x] Random Forest model (`ml/random_forest_model.joblib`) and metrics (`ml/model_metrics.json`) evaluated via 5-fold `GroupKFold`
 - [x] Predictor module (`backend/app/predictor.py`) and ML tests (`tests/test_ml.py`)
+
+## FastAPI Integration
+
+- [x] Added `within_2x` metric and `training_total_cost_range` to training artifact and `predictor.py`
+- [x] Added API settings (`BENCHMARK_TIMEOUT_MS`, `MAX_BENCHMARK_COST`), schemas, and structured error handlers
+- [x] Wired `/health`, `/examples`, `/analyze`, `/benchmark` (cost cap + single-flight lock), and `/model/metrics`
+- [x] Added API test suite (`tests/test_api.py`) and 10-query hold-out evaluation (`ml/holdout_eval.py`, `ml/holdout_results.json`)
