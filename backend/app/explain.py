@@ -19,7 +19,11 @@ class ExplainExecutionError(ExplainError):
     pass
 
 
-def _execute_explain(sql: str, analyze: bool) -> dict[str, Any]:
+def _execute_explain(
+    sql: str,
+    analyze: bool,
+    timeout_ms: int | None = None,
+) -> dict[str, Any]:
     cleaned = validate_sql(sql)
     prefix = (
         "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "
@@ -27,7 +31,7 @@ def _execute_explain(sql: str, analyze: bool) -> dict[str, Any]:
         else "EXPLAIN (FORMAT JSON) "
     )
     try:
-        with get_connection(read_only=True) as conn:
+        with get_connection(read_only=True, timeout_ms=timeout_ms) as conn:
             with conn.cursor() as cur:
                 cur.execute(prefix + cleaned)
                 row = cur.fetchone()
@@ -48,12 +52,12 @@ def _execute_explain(sql: str, analyze: bool) -> dict[str, Any]:
     return row[0][0]
 
 
-def run_explain(sql: str) -> dict[str, Any]:
-    return _execute_explain(sql, analyze=False)
+def run_explain(sql: str, timeout_ms: int | None = None) -> dict[str, Any]:
+    return _execute_explain(sql, analyze=False, timeout_ms=timeout_ms)
 
 
-def run_explain_analyze(sql: str) -> dict[str, Any]:
-    return _execute_explain(sql, analyze=True)
+def run_explain_analyze(sql: str, timeout_ms: int | None = None) -> dict[str, Any]:
+    return _execute_explain(sql, analyze=True, timeout_ms=timeout_ms)
 
 
 def get_table_stats(table_names: list[str]) -> dict[str, int]:
