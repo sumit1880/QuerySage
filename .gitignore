@@ -20,7 +20,9 @@ ml/*.pkl
 ml/*.joblib
 !ml/random_forest_model.joblib
 
-# OS / editors
+# OS / editors / logs
+*.log
+logs/
 .DS_Store
 Thumbs.db
 .vscode/
