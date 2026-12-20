@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     )
     cors_origins: str = "http://localhost:5173"
     statement_timeout_ms: int = 30000
+    benchmark_timeout_ms: int = 15000
+    max_benchmark_cost: float = 2_000_000.0
+    max_sql_length: int = 5000
     model_path: str = "ml/random_forest_model.joblib"
 
     model_config = SettingsConfigDict(
