@@ -40,12 +40,15 @@ def _compute_metrics(
 ) -> dict[str, float]:
     y_true_ms = np.expm1(y_true_log)
     y_pred_ms = np.clip(np.expm1(y_pred_log), 0.0, None)
+    ratio = y_pred_ms / np.maximum(y_true_ms, 1e-6)
+    within_2x = float(np.mean((ratio >= 0.5) & (ratio <= 2.0)))
     return {
         "mae_ms": round(float(mean_absolute_error(y_true_ms, y_pred_ms)), 3),
         "rmse_ms": round(float(root_mean_squared_error(y_true_ms, y_pred_ms)), 3),
         "r2_ms": round(float(r2_score(y_true_ms, y_pred_ms)), 4),
         "r2_log": round(float(r2_score(y_true_log, y_pred_log)), 4),
         "medape_pct": round(_medape_pct(y_true_ms, y_pred_ms), 2),
+        "within_2x": round(within_2x, 4),
     }
 
 
@@ -165,12 +168,18 @@ def main() -> None:
         )
     ]
 
+    cost_range = {
+        "min": float(X["total_cost"].min()),
+        "max": float(X["total_cost"].max()),
+    }
+
     artifact = {
         "model": final_rf,
         "feature_names": list(FEATURE_NAMES),
         "log_target": True,
         "sklearn_version": sklearn.__version__,
         "trained_rows": int(len(df)),
+        "training_total_cost_range": cost_range,
     }
     joblib.dump(artifact, MODEL_PATH)
 
@@ -190,6 +199,7 @@ def main() -> None:
             "states": sorted(df["state"].unique().tolist()),
             "templates": int(df["template_id"].nunique()),
             "noise_median_relative_spread": round(float(spread.median()), 4),
+            "training_total_cost_range": cost_range,
         },
         "group_kfold_results": {
             name: {k: v for k, v in vals.items() if k != "oof_pred_log"}
@@ -212,8 +222,9 @@ def main() -> None:
             f"{name:22s} | MAE={ov['mae_ms']:8.3f}ms (fold {m['fold_mae_ms_mean']:.3f} +/- {m['fold_mae_ms_std']:.3f}) "
             f"| RMSE={ov['rmse_ms']:8.3f}ms | R2_ms={ov['r2_ms']:7.4f} "
             f"| R2_log={ov['r2_log']:7.4f} (fold {m['fold_r2_log_mean']:.4f} +/- {m['fold_r2_log_std']:.4f}) "
-            f"| MedAPE={ov['medape_pct']:6.2f}%"
+            f"| MedAPE={ov['medape_pct']:6.2f}% | within_2x={ov['within_2x']:.4f}"
         )
+    print(f"\nTraining total_cost range: min={cost_range['min']}, max={cost_range['max']}")
 
     lk = metrics_payload["leaky_shuffled_kfold_not_used_for_reporting"]
     lkov = lk["overall"]
@@ -222,7 +233,7 @@ def main() -> None:
         f"random_forest_leaky    | MAE={lkov['mae_ms']:8.3f}ms (fold {lk['fold_mae_ms_mean']:.3f} +/- {lk['fold_mae_ms_std']:.3f}) "
         f"| RMSE={lkov['rmse_ms']:8.3f}ms | R2_ms={lkov['r2_ms']:7.4f} "
         f"| R2_log={lkov['r2_log']:7.4f} (fold {lk['fold_r2_log_mean']:.4f} +/- {lk['fold_r2_log_std']:.4f}) "
-        f"| MedAPE={lkov['medape_pct']:6.2f}%"
+        f"| MedAPE={lkov['medape_pct']:6.2f}% | within_2x={lkov['within_2x']:.4f}"
     )
 
     print("\n=== PER-TEMPLATE RF RESULTS (GROUPKFOLD OOF) ===")

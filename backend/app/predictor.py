@@ -30,6 +30,12 @@ def load_model() -> dict[str, Any]:
     return artifact
 
 
+def get_training_cost_range() -> tuple[float, float]:
+    artifact = load_model()
+    cost_range = artifact.get("training_total_cost_range") or {}
+    return float(cost_range.get("min", 0.0)), float(cost_range.get("max", 0.0))
+
+
 def predict_ms(features: dict[str, float | int]) -> float:
     artifact = load_model()
     row = pd.DataFrame(

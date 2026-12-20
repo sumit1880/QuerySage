@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-20T12:23:18.308354+00:00",
+  "timestamp_utc": "2026-12-20T12:37:30.811103+00:00",
   "algorithm": "RandomForestRegressor",
   "config": {
     "n_estimators": 200,
@@ -16,7 +16,11 @@
       "pk_only"
     ],
     "templates": 20,
-    "noise_median_relative_spread": 0.1774
+    "noise_median_relative_spread": 0.1774,
+    "training_total_cost_range": {
+      "min": 0.9,
+      "max": 697966.58
+    }
   },
   "group_kfold_results": {
     "random_forest": {
@@ -25,7 +29,8 @@
         "rmse_ms": 93.699,
         "r2_ms": 0.3836,
         "r2_log": 0.9244,
-        "medape_pct": 42.02
+        "medape_pct": 42.02,
+        "within_2x": 0.7403
       },
       "fold_mae_ms_mean": 42.195,
       "fold_mae_ms_std": 14.31,
@@ -38,7 +43,8 @@
         "rmse_ms": 91.405,
         "r2_ms": 0.4134,
         "r2_log": 0.8028,
-        "medape_pct": 58.73
+        "medape_pct": 58.73,
+        "within_2x": 0.5556
       },
       "fold_mae_ms_mean": 42.552,
       "fold_mae_ms_std": 20.491,
@@ -51,7 +57,8 @@
         "rmse_ms": 128.892,
         "r2_ms": -0.1665,
         "r2_log": -0.0886,
-        "medape_pct": 87.72
+        "medape_pct": 87.72,
+        "within_2x": 0.2653
       },
       "fold_mae_ms_mean": 72.446,
       "fold_mae_ms_std": 21.944,
@@ -65,7 +72,8 @@
       "rmse_ms": 25.591,
       "r2_ms": 0.954,
       "r2_log": 0.9842,
-      "medape_pct": 16.3
+      "medape_pct": 16.3,
+      "within_2x": 0.9653
     },
     "fold_mae_ms_mean": 10.293,
     "fold_mae_ms_std": 2.127,
