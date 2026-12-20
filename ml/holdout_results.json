@@ -1,0 +1,174 @@
+{
+  "timestamp_utc": "2026-12-20T12:41:45.501469+00:00",
+  "count": 10,
+  "rf_summary": {
+    "medape_pct": 51.64,
+    "within_2x": 0.6
+  },
+  "baseline_summary": {
+    "medape_pct": 53.12,
+    "within_2x": 0.4
+  },
+  "queries": [
+    {
+      "label": "three_table_join_group_by",
+      "sql": "SELECT o.status, COUNT(*) AS item_rows, SUM(oi.quantity * oi.unit_price) AS revenue FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_items oi ON oi.order_id = o.order_id WHERE c.city = 'Pune' GROUP BY o.status",
+      "root_node": "Aggregate",
+      "estimated_total_cost": 28077.58,
+      "rf_predicted_ms": 224.97,
+      "actual_ms": 176.426,
+      "rf_ratio": 1.275,
+      "baseline_predicted_ms": 87.42,
+      "baseline_ratio": 0.496,
+      "run_times_ms": [
+        141.434,
+        199.844,
+        176.426
+      ]
+    },
+    {
+      "label": "left_join_having",
+      "sql": "SELECT c.city, COUNT(o.order_id) AS order_cnt FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id GROUP BY c.city HAVING COUNT(o.order_id) > 20000",
+      "root_node": "Aggregate",
+      "estimated_total_cost": 18214.86,
+      "rf_predicted_ms": 118.47,
+      "actual_ms": 478.561,
+      "rf_ratio": 0.248,
+      "baseline_predicted_ms": 64.59,
+      "baseline_ratio": 0.135,
+      "run_times_ms": [
+        458.781,
+        578.62,
+        478.561
+      ]
+    },
+    {
+      "label": "exists_subquery",
+      "sql": "SELECT c.customer_id, c.name FROM customers c WHERE c.city = 'Jaipur' AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id AND o.status = 'Returned')",
+      "root_node": "Hash Join",
+      "estimated_total_cost": 15496.93,
+      "rf_predicted_ms": 39.42,
+      "actual_ms": 58.301,
+      "rf_ratio": 0.676,
+      "baseline_predicted_ms": 57.67,
+      "baseline_ratio": 0.989,
+      "run_times_ms": [
+        50.244,
+        58.301,
+        65.778
+      ]
+    },
+    {
+      "label": "distinct_order_by",
+      "sql": "SELECT DISTINCT c.city, o.status FROM customers c JOIN orders o ON o.customer_id = c.customer_id WHERE o.total_amount > 2000 ORDER BY c.city, o.status",
+      "root_node": "Unique",
+      "estimated_total_cost": 14469.57,
+      "rf_predicted_ms": 58.72,
+      "actual_ms": 171.009,
+      "rf_ratio": 0.343,
+      "baseline_predicted_ms": 54.96,
+      "baseline_ratio": 0.321,
+      "run_times_ms": [
+        171.009,
+        169.248,
+        235.769
+      ]
+    },
+    {
+      "label": "date_trunc_month_city",
+      "sql": "SELECT DATE_TRUNC('month', o.order_date) AS month_bucket, COUNT(*) AS orders_cnt FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE c.city = 'Mumbai' GROUP BY DATE_TRUNC('month', o.order_date) ORDER BY month_bucket",
+      "root_node": "Aggregate",
+      "estimated_total_cost": 22157.65,
+      "rf_predicted_ms": 185.63,
+      "actual_ms": 107.549,
+      "rf_ratio": 1.726,
+      "baseline_predicted_ms": 74.09,
+      "baseline_ratio": 0.689,
+      "run_times_ms": [
+        93.559,
+        107.549,
+        125.961
+      ]
+    },
+    {
+      "label": "in_list_products",
+      "sql": "SELECT product_id, name, category, price, stock FROM products WHERE category IN ('Electronics', 'Books', 'Toys') AND stock < 50",
+      "root_node": "Seq Scan",
+      "estimated_total_cost": 247.5,
+      "rf_predicted_ms": 0.55,
+      "actual_ms": 1.179,
+      "rf_ratio": 0.466,
+      "baseline_predicted_ms": 2.38,
+      "baseline_ratio": 2.019,
+      "run_times_ms": [
+        1.179,
+        0.768,
+        1.209
+      ]
+    },
+    {
+      "label": "offset_limit_orders",
+      "sql": "SELECT order_id, customer_id, status, total_amount FROM orders WHERE status = 'Shipped' ORDER BY total_amount DESC OFFSET 500 LIMIT 25",
+      "root_node": "Limit",
+      "estimated_total_cost": 12934.57,
+      "rf_predicted_ms": 35.42,
+      "actual_ms": 48.967,
+      "rf_ratio": 0.723,
+      "baseline_predicted_ms": 50.79,
+      "baseline_ratio": 1.037,
+      "run_times_ms": [
+        48.967,
+        50.79,
+        46.439
+      ]
+    },
+    {
+      "label": "join_between_price",
+      "sql": "SELECT oi.item_id, p.name, oi.quantity, p.price FROM order_items oi JOIN products p ON p.product_id = oi.product_id WHERE p.price BETWEEN 300 AND 750 AND oi.quantity >= 4 LIMIT 500",
+      "root_node": "Limit",
+      "estimated_total_cost": 129.94,
+      "rf_predicted_ms": 0.96,
+      "actual_ms": 5.406,
+      "rf_ratio": 0.178,
+      "baseline_predicted_ms": 1.17,
+      "baseline_ratio": 0.216,
+      "run_times_ms": [
+        5.01,
+        5.406,
+        5.821
+      ]
+    },
+    {
+      "label": "nested_from_agg",
+      "sql": "SELECT sub.status, AVG(sub.order_total) AS avg_total FROM (SELECT order_id, status, SUM(total_amount) AS order_total FROM orders WHERE order_date >= '2024-06-01' GROUP BY order_id, status) sub GROUP BY sub.status",
+      "root_node": "Aggregate",
+      "estimated_total_cost": 24951.67,
+      "rf_predicted_ms": 91.17,
+      "actual_ms": 182.058,
+      "rf_ratio": 0.501,
+      "baseline_predicted_ms": 80.5,
+      "baseline_ratio": 0.442,
+      "run_times_ms": [
+        179.873,
+        182.058,
+        200.006
+      ]
+    },
+    {
+      "label": "union_all_counts",
+      "sql": "SELECT 'high_value_orders' AS bucket, COUNT(*) AS cnt FROM orders WHERE total_amount > 5000 UNION ALL SELECT 'low_stock_products' AS bucket, COUNT(*) AS cnt FROM products WHERE stock < 20",
+      "root_node": "Append",
+      "estimated_total_cost": 11798.11,
+      "rf_predicted_ms": 42.08,
+      "actual_ms": 63.416,
+      "rf_ratio": 0.664,
+      "baseline_predicted_ms": 47.6,
+      "baseline_ratio": 0.751,
+      "run_times_ms": [
+        63.416,
+        60.831,
+        80.232
+      ]
+    }
+  ]
+}
