@@ -52,6 +52,18 @@ def test_health_and_examples_and_metrics():
     metrics = metrics_res.json()
     assert metrics["algorithm"] == "RandomForestRegressor"
     assert "group_kfold_results" in metrics
+    assert "holdout" in metrics
+    assert metrics["holdout"]["count"] == 10
+    assert len(metrics["holdout"]["queries"]) == 10
+
+
+def test_model_metrics_omits_holdout_when_missing(monkeypatch, tmp_path):
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "_HOLDOUT_PATH", tmp_path / "missing.json")
+    res = client.get("/model/metrics")
+    assert res.status_code == 200
+    assert "holdout" not in res.json()
 
 
 def test_analyze_happy_path_and_selective_recommendation():

@@ -34,6 +34,7 @@ from app.validator import SqlValidationError
 logger = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _METRICS_PATH = _REPO_ROOT / "ml" / "model_metrics.json"
+_HOLDOUT_PATH = _REPO_ROOT / "ml" / "holdout_results.json"
 
 
 class ModelUnavailableError(Exception):
@@ -168,7 +169,12 @@ def model_metrics():
     if not _METRICS_PATH.exists():
         raise ModelUnavailableError("Model metrics file not found.")
     try:
-        return json.loads(_METRICS_PATH.read_text(encoding="utf-8"))
+        payload = json.loads(_METRICS_PATH.read_text(encoding="utf-8"))
+        if _HOLDOUT_PATH.exists():
+            payload["holdout"] = json.loads(
+                _HOLDOUT_PATH.read_text(encoding="utf-8")
+            )
+        return payload
     except Exception as exc:
         logger.exception("Failed to read model metrics: %s", exc)
         raise ModelUnavailableError("Failed to read model metrics.") from exc
