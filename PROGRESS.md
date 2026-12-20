@@ -23,3 +23,10 @@
 - [x] Unit and integration tests with captured EXPLAIN fixtures (`tests/fixtures/`, `tests/test_*.py`)
 - [x] Recommendation merging, 5% selectivity threshold, correlated subquery filter parsing, and hardened function denylist
 - [x] Offline transactional index verification (`database/verify_index_suggestions.py`) across sample catalog variants
+
+## Benchmark Dataset and Model
+
+- [x] ML dependencies pinned in `backend/requirements.txt` (`scikit-learn==1.10.0`, `pandas==3.1.2`, `numpy==2.5.5`, `joblib==1.6.0`)
+- [x] Benchmark dataset (`ml/benchmark_data.csv`, 720 rows across `pk_only`, `fk`, `fk_plus_filters`, 0 skipped)
+- [x] Random Forest model (`ml/random_forest_model.joblib`) and metrics (`ml/model_metrics.json`) evaluated via 5-fold `GroupKFold`
+- [x] Predictor module (`backend/app/predictor.py`) and ML tests (`tests/test_ml.py`)

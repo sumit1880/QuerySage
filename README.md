@@ -60,6 +60,26 @@ Open `http://localhost:5173`.
 4. **Recommendations (`backend/app/recommendations.py`, `backend/app/analyzer.py`)**: Applies rule checks for selective sequential scans, index suggestions (including outer/parameter references in correlated subqueries), expensive sorts, nested loop issues, large result sets, and (on analyzed plans) row-estimate mismatches. Overlapping findings are merged so each `(rule, relation, columns)` appears at most once.
 5. **Offline Index Verification (`database/verify_index_suggestions.py`)**: Tests suggested indexes inside a rolled-back transaction (`CREATE INDEX` + `ANALYZE` + `EXPLAIN ANALYZE` + `ROLLBACK`) to confirm planner adoption and speedup without modifying the database schema.
 
+## Execution Time Prediction (ML Pipeline)
+
+- **Dataset (`ml/benchmark_data.csv`)**: 720 runs covering all 240 catalog queries across three index states (`pk_only`, `fk`, `fk_plus_filters`). Pre-execution plan features (`FEATURE_NAMES`) are extracted via `EXPLAIN (FORMAT JSON)`; the target is the median `Execution Time` (ms) over three measured `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)` runs after one warm-up run.
+- **Model & Evaluation (`ml/train_model.py`, `backend/app/predictor.py`)**: `RandomForestRegressor` (`n_estimators=200`, `min_samples_leaf=2`, `random_state=42`) trained on `log1p(execution_time_ms)` and evaluated with 5-fold `GroupKFold` grouped by `template_id` so no query template appears in both train and test folds.
+
+| Model (5-fold GroupKFold) | MAE (ms) | RMSE (ms) | R2 (ms) | R2 (log) | MedAPE (%) |
+|---|---|---|---|---|---|
+| Random Forest | 42.195 | 93.699 | 0.3836 | 0.9244 | 42.02% |
+| Linear Cost Baseline | 42.552 | 91.405 | 0.4134 | 0.8028 | 58.73% |
+| Median Baseline | 72.446 | 128.892 | -0.1665 | -0.0886 | 87.72% |
+
+Note: PostgreSQL planner cost units (`total_cost`) are relative cost estimates, not milliseconds. Predictions apply only to this e-commerce schema and hardware profile and are estimates rather than guarantees.
+
+Regenerate the dataset and model:
+
+```bash
+backend\.venv\Scripts\python ml/generate_dataset.py
+backend\.venv\Scripts\python ml/train_model.py
+```
+
 ## Verification
 
 Run the workload check as `qs_readonly`:
