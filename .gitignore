@@ -18,6 +18,7 @@ frontend/.env
 # ML artifacts
 ml/*.pkl
 ml/*.joblib
+!ml/random_forest_model.joblib
 
 # OS / editors
 .DS_Store
