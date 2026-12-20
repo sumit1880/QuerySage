@@ -14,6 +14,7 @@ def get_connection(
         opts = f"-c default_transaction_read_only=on {opts}"
     return psycopg.connect(
         settings.database_url,
+        connect_timeout=5,
         options=opts,
         autocommit=True,
     )
